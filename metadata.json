@@ -1,0 +1,6 @@
+{
+  "name": "PaakkuCount AI",
+  "description": "Smart Bucket and Arecanut Counting System using local computer vision, bucket tracking, and persistent SQLite storage.",
+  "requestFramePermissions": [],
+  "majorCapabilities": ["MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"]
+}
