@@ -49,22 +49,31 @@ export interface PythonSourceFile {
   content: string;
 }
 
-export type NavTab = 'dashboard' | 'counter' | 'history' | 'setup';
+export type NavTab = 'live' | 'history' | 'setup';
 
-export type CountingDirection = 'left-to-right' | 'right-to-left' | 'top-to-bottom' | 'both';
+export type CountingDirection =
+  | 'left-to-right'
+  | 'right-to-left'
+  | 'top-to-bottom'
+  | 'bottom-to-top'
+  | 'both';
 
-export interface ActiveSessionDraft {
-  videoUrl: string | null;
-  videoFilename: string;
-  videoDuration: number;
-  isSampleVideo: boolean;
-  status: 'idle' | 'ready' | 'processing' | 'completed' | 'error';
-  progress: number;
+export type CameraStatus =
+  | 'stopped'
+  | 'starting'
+  | 'warming_up'
+  | 'detecting'
+  | 'error';
+
+export interface LiveSessionState {
+  cameraStatus: CameraStatus;
+  cameraLabel: string;
+  errorMessage: string | null;
   aiBucketCount: number;
   manualOverride: number | null;
+  activeTracksCount: number;
+  fps: number;
+  elapsedSeconds: number;
   notes: string;
-  errorMessage: string | null;
-  trackedActiveCount: number;
-  framesAnalyzed: number;
-  confirmedSessionNumber: number | null;
+  lastSavedSessionNumber: number | null;
 }

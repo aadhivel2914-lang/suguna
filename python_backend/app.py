@@ -1,72 +1,114 @@
 """
-PaakkuCount AI - Local Flask API Server
-Supports MP4, MOV, and AVI uploads, runs OpenCV + YOLOv8 bucket detection,
-and persists sessions and cumulative totals in SQLite.
+PaakkuCount AI - Real-Time Live Camera Flask Server (Localhost / Windows)
+Exposes live MJPEG webcam feed with OpenCV/YOLOv8 overlays, Start/Stop Camera,
+Refresh Count, Save Session, and confirmed Reset All Totals backed by SQLite.
 """
 
-import os
-from pathlib import Path
-from flask import Flask, jsonify, request
+import time
+from flask import Flask, Response, jsonify, request
 from flask_cors import CORS
-from werkzeug.utils import secure_filename
 
 import database
-from detector import BucketVideoCounter, DetectionConfig
-
-ALLOWED_EXTENSIONS = {"mp4", "mov", "avi"}
-UPLOAD_DIR = Path(__file__).resolve().parent / "uploads"
-UPLOAD_DIR.mkdir(exist_ok=True)
+from detector import LiveCameraBucketCounter, LiveCameraConfig
 
 app = Flask(__name__)
-app.config["MAX_CONTENT_LENGTH"] = 500 * 1024 * 1024  # 500 MB max video size
-CORS(app, origins=["http://localhost:3000", "http://127.0.0.1:3000"])
+CORS(app, origins=["http://localhost:3000", "http://127.0.0.1:3000", "http://localhost:5000", "http://127.0.0.1:5000"])
 
 database.init_db()
+camera_counter = LiveCameraBucketCounter(LiveCameraConfig())
 
 
-def allowed_file(filename: str) -> bool:
-    return "." in filename and filename.rsplit(".", 1)[1].lower() in ALLOWED_EXTENSIONS
+def generate_mjpeg_stream():
+    while True:
+        state = camera_counter.get_state()
+        if not state["running"]:
+            break
+        frame = camera_counter.get_latest_jpeg()
+        if frame is not None:
+            yield (
+                b"--frame\r\n"
+                b"Content-Type: image/jpeg\r\n\r\n" + frame + b"\r\n"
+            )
+        time.sleep(0.03)
+
+
+@app.get("/video_feed")
+def video_feed():
+    return Response(
+        generate_mjpeg_stream(),
+        mimetype="multipart/x-mixed-replace; boundary=frame",
+    )
+
+
+@app.post("/api/camera/start")
+def api_camera_start():
+    data = request.get_json(silent=True) or {}
+    camera_index = int(data.get("cameraIndex", 0))
+    ok, message = camera_counter.start(camera_index=camera_index)
+    status_code = 200 if ok else 422
+    return jsonify({"ok": ok, "message": message, "camera": camera_counter.get_state()}), status_code
+
+
+@app.post("/api/camera/stop")
+def api_camera_stop():
+    camera_counter.stop()
+    return jsonify({"ok": True, "camera": camera_counter.get_state()})
+
+
+@app.post("/api/camera/config")
+def api_camera_config():
+    data = request.get_json(silent=True) or {}
+    camera_counter.update_settings(
+        line_position_ratio=data.get("linePosition"),
+        direction=data.get("direction"),
+    )
+    return jsonify({"ok": True, "camera": camera_counter.get_state()})
+
+
+@app.get("/api/live-stats")
+def api_live_stats():
+    return jsonify(
+        {
+            "camera": camera_counter.get_state(),
+            "dashboard": database.get_dashboard_data(),
+        }
+    )
+
+
+@app.post("/api/count/refresh")
+def api_refresh_count():
+    """Resets only the active session count to zero. Preserves history and overall totals."""
+    camera_counter.refresh_session_count()
+    return jsonify({"ok": True, "camera": camera_counter.get_state()})
+
+
+@app.post("/api/sessions")
+def api_save_session():
+    data = request.get_json(silent=True) or {}
+    cam_state = camera_counter.get_state()
+    ai_count = int(data.get("aiBucketCount", cam_state["sessionBuckets"]))
+    corrected = data.get("correctedBucketCount")
+    corrected_int = int(corrected) if corrected is not None else None
+    source_name = str(data.get("videoFilename", "Live Webcam Feed")).strip()[:180] or "Live Webcam Feed"
+    duration = float(data.get("durationSeconds", 0.0))
+    notes = str(data.get("notes", "")).strip()
+
+    if ai_count < 0 or (corrected_int is not None and corrected_int < 0):
+        return jsonify({"error": "Bucket counts must be non-negative integers."}), 400
+
+    session = database.save_session(
+        video_filename=source_name,
+        ai_bucket_count=ai_count,
+        corrected_bucket_count=corrected_int,
+        duration_seconds=duration,
+        notes=notes,
+    )
+    return jsonify({"session": session, "dashboard": database.get_dashboard_data()}), 201
 
 
 @app.get("/api/dashboard")
 def api_dashboard():
     return jsonify(database.get_dashboard_data())
-
-
-@app.post("/api/analyze-video")
-def api_analyze_video():
-    if "video" not in request.files:
-        return jsonify({"error": "No video file uploaded under field 'video'."}), 400
-
-    file = request.files["video"]
-    if not file.filename or not allowed_file(file.filename):
-        return jsonify({"error": "Unsupported format. Upload MP4, MOV, or AVI."}), 400
-
-    safe_name = secure_filename(file.filename)
-    saved_path = UPLOAD_DIR / safe_name
-    file.save(str(saved_path))
-
-    try:
-        direction = request.form.get("direction", "left-to-right")
-        line_ratio = float(request.form.get("linePosition", 0.5))
-        line_ratio = max(0.2, min(0.8, line_ratio))
-        model_path = os.environ.get("PAAKKU_YOLO_WEIGHTS", "yolov8n.pt")
-
-        counter = BucketVideoCounter(
-            DetectionConfig(
-                model_path=model_path,
-                line_position_ratio=line_ratio,
-                direction=direction,
-            )
-        )
-        result = counter.process_video(str(saved_path))
-        result["videoFilename"] = safe_name
-        return jsonify(result)
-    except Exception as exc:
-        return jsonify({"error": f"Video processing failed: {exc}"}), 422
-    finally:
-        if saved_path.exists():
-            saved_path.unlink(missing_ok=True)
 
 
 @app.get("/api/sessions")
@@ -84,29 +126,6 @@ def api_list_sessions():
     )
 
 
-@app.post("/api/sessions")
-def api_create_session():
-    data = request.get_json(silent=True) or {}
-    video_filename = secure_filename(str(data.get("videoFilename", "video.mp4"))) or "video.mp4"
-    ai_count = int(data.get("aiBucketCount", 0))
-    corrected = data.get("correctedBucketCount")
-    corrected_int = int(corrected) if corrected is not None else None
-    duration = float(data.get("durationSeconds", 0.0))
-    notes = str(data.get("notes", "")).strip()
-
-    if ai_count < 0 or (corrected_int is not None and corrected_int < 0):
-        return jsonify({"error": "Bucket counts must be non-negative integers."}), 400
-
-    session = database.save_session(
-        video_filename=video_filename,
-        ai_bucket_count=ai_count,
-        corrected_bucket_count=corrected_int,
-        duration_seconds=duration,
-        notes=notes,
-    )
-    return jsonify({"session": session, "dashboard": database.get_dashboard_data()}), 201
-
-
 @app.delete("/api/sessions/<int:session_id>")
 def api_delete_session(session_id: int):
     subtract = request.args.get("subtractFromTotals", "false").lower() == "true"
@@ -120,10 +139,10 @@ def api_delete_session(session_id: int):
 def api_reset_totals():
     data = request.get_json(silent=True) or {}
     if data.get("confirm") is not True:
-        return jsonify({"error": "Confirmation flag required to reset totals."}), 400
+        return jsonify({"error": "Explicit confirmation required to reset overall totals."}), 400
     reset_at = database.reset_cumulative_totals()
     return jsonify({"resetAt": reset_at, "dashboard": database.get_dashboard_data()})
 
 
 if __name__ == "__main__":
-    app.run(host="127.0.0.1", port=5000, debug=True)
+    app.run(host="127.0.0.1", port=5000, debug=True, threaded=True)

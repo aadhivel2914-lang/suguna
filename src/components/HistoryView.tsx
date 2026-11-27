@@ -220,7 +220,7 @@ export function HistoryView({ onDashboardChanged, onNotify }: HistoryViewProps) 
               type="search"
               value={query}
               onChange={(e) => setQuery(e.target.value)}
-              placeholder="Search filename, session #, or note..."
+              placeholder="Search camera source, session #, or note..."
               className="w-full rounded-lg border border-[#24392A] bg-[#080E0A] py-2 pr-3 pl-9 text-xs text-[#EFF6F1] placeholder-[#5C7564] focus:border-emerald-500 focus:outline-none"
             />
           </div>
@@ -230,7 +230,7 @@ export function HistoryView({ onDashboardChanged, onNotify }: HistoryViewProps) 
               {(
                 [
                   ['all', 'All Sessions'],
-                  ['ai', 'AI Verified'],
+                  ['ai', 'Auto Count'],
                   ['corrected', 'Corrected'],
                 ] as const
               ).map(([key, label]) => (
@@ -283,12 +283,12 @@ export function HistoryView({ onDashboardChanged, onNotify }: HistoryViewProps) 
             <p className="mt-3 text-sm font-medium text-[#D5E6DA]">
               {query || filter !== 'all'
                 ? 'No sessions match your search filter'
-                : 'No counting history recorded yet'}
+                : 'No counting sessions saved yet'}
             </p>
             <p className="mt-1 text-xs text-[#7B9483]">
               {query || filter !== 'all'
                 ? 'Try clearing your search text or switching back to All Sessions.'
-                : 'Completed counting sessions will appear here permanently.'}
+                : 'Start the live camera, count passing buckets, and click Save Session to log records permanently in SQLite.'}
             </p>
           </div>
         ) : (
@@ -298,7 +298,7 @@ export function HistoryView({ onDashboardChanged, onNotify }: HistoryViewProps) 
                 <tr className="border-b border-[#1A2B20] text-[#7B9483]">
                   <th className="whitespace-nowrap px-5 py-3 font-medium">Session #</th>
                   <th className="whitespace-nowrap px-4 py-3 font-medium">Date &amp; Time</th>
-                  <th className="whitespace-nowrap px-4 py-3 font-medium">Video Filename</th>
+                  <th className="whitespace-nowrap px-4 py-3 font-medium">Camera Source</th>
                   <th className="whitespace-nowrap px-4 py-3 text-right font-medium">
                     Buckets Counted
                   </th>
@@ -306,7 +306,7 @@ export function HistoryView({ onDashboardChanged, onNotify }: HistoryViewProps) 
                     Paakku Kannu
                   </th>
                   <th className="whitespace-nowrap px-4 py-3 text-right font-medium">
-                    AI Count
+                    Auto Count
                   </th>
                   <th className="whitespace-nowrap px-4 py-3 text-right font-medium">
                     Corrected Count

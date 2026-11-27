@@ -166,12 +166,12 @@ const PYTHON_FILES_ALLOWLIST: Array<{
   {
     filename: 'app.py',
     language: 'python',
-    description: 'Flask REST API server, video upload handler, and cumulative SQLite endpoints',
+    description: 'Flask live webcam server with /video_feed MJPEG stream, session save, refresh, and reset endpoints',
   },
   {
     filename: 'detector.py',
     language: 'python',
-    description: 'OpenCV + YOLOv8 bucket detector with centroid tracking and counting-zone deduplication',
+    description: 'Real-time OpenCV VideoCapture + YOLOv8 ByteTrack live bucket tracker with counting-line deduplication',
   },
   {
     filename: 'database.py',
@@ -181,12 +181,12 @@ const PYTHON_FILES_ALLOWLIST: Array<{
   {
     filename: 'requirements.txt',
     language: 'text',
-    description: 'Python dependencies for local Windows / VS Code execution without paid APIs',
+    description: 'Python dependencies for local Windows / VS Code live webcam execution',
   },
   {
     filename: 'README_WINDOWS.md',
     language: 'markdown',
-    description: 'Complete Windows & VS Code setup, custom YOLOv8 training, and model limitations guide',
+    description: 'VS Code & Windows localhost webcam setup, permission troubleshooting, and custom YOLOv8 training guide',
   },
 ];
 

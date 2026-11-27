@@ -1,18 +1,16 @@
 import { useCallback, useEffect, useState } from 'react';
 import {
   BookOpen,
+  Camera,
   Check,
   History,
-  LayoutDashboard,
   Menu,
-  RotateCcw,
   Trash2,
-  Video,
   X,
 } from 'lucide-react';
 import {
-  type ActiveSessionDraft,
   type DashboardData,
+  type LiveSessionState,
   type NavTab,
 } from './types';
 import {
@@ -21,65 +19,55 @@ import {
   resetCumulativeTotals,
 } from './utils/api';
 import { ConfirmDialog } from './components/ConfirmDialog';
-import { DashboardView } from './components/DashboardView';
 import { HistoryView } from './components/HistoryView';
+import { LiveCameraDashboardView } from './components/LiveCameraDashboardView';
 import { SetupDocsView } from './components/SetupDocsView';
-import { VideoCounterView } from './components/VideoCounterView';
 
-const INITIAL_DRAFT: ActiveSessionDraft = {
-  videoUrl: null,
-  videoFilename: '',
-  videoDuration: 0,
-  isSampleVideo: false,
-  status: 'idle',
-  progress: 0,
+const INITIAL_LIVE_STATE: LiveSessionState = {
+  cameraStatus: 'stopped',
+  cameraLabel: '',
+  errorMessage: null,
   aiBucketCount: 0,
   manualOverride: null,
+  activeTracksCount: 0,
+  fps: 0,
+  elapsedSeconds: 0,
   notes: '',
-  errorMessage: null,
-  trackedActiveCount: 0,
-  framesAnalyzed: 0,
-  confirmedSessionNumber: null,
+  lastSavedSessionNumber: null,
 };
 
 const NAV_ITEMS: Array<{
   id: NavTab;
   label: string;
   breadcrumb: string;
-  icon: typeof LayoutDashboard;
+  icon: typeof Camera;
 }> = [
   {
-    id: 'dashboard',
-    label: 'Live Dashboard',
-    breadcrumb: 'Operations / Live Dashboard',
-    icon: LayoutDashboard,
-  },
-  {
-    id: 'counter',
-    label: 'Video Counter',
-    breadcrumb: 'Operations / Video Bucket Counter',
-    icon: Video,
+    id: 'live',
+    label: 'Live Camera Counter',
+    breadcrumb: 'Operations / Live Camera Dashboard',
+    icon: Camera,
   },
   {
     id: 'history',
     label: 'Counting History',
-    breadcrumb: 'Records / Counting History',
+    breadcrumb: 'Records / Saved Counting Sessions',
     icon: History,
   },
   {
     id: 'setup',
-    label: 'Python & Model Guide',
-    breadcrumb: 'System / Local Setup & Model Limitations',
+    label: 'Python & Camera Setup',
+    breadcrumb: 'System / Windows Localhost & Custom Model Guide',
     icon: BookOpen,
   },
 ];
 
 export default function App() {
-  const [activeTab, setActiveTab] = useState<NavTab>('dashboard');
+  const [activeTab, setActiveTab] = useState<NavTab>('live');
   const [mobileNavOpen, setMobileNavOpen] = useState(false);
   const [dashboard, setDashboard] = useState<DashboardData | null>(null);
   const [loadingDashboard, setLoadingDashboard] = useState(true);
-  const [draft, setDraft] = useState<ActiveSessionDraft>(INITIAL_DRAFT);
+  const [liveState, setLiveState] = useState<LiveSessionState>(INITIAL_LIVE_STATE);
 
   const [resetModalOpen, setResetModalOpen] = useState(false);
   const [resettingTotals, setResettingTotals] = useState(false);
@@ -91,7 +79,7 @@ export default function App() {
 
   useEffect(() => {
     if (!toastMessage) return;
-    const timer = setTimeout(() => setToastMessage(null), 3600);
+    const timer = setTimeout(() => setToastMessage(null), 3800);
     return () => clearTimeout(timer);
   }, [toastMessage]);
 
@@ -115,27 +103,22 @@ export default function App() {
     void loadDashboard();
   }, [loadDashboard]);
 
-  // Refresh Count: resets ONLY the current session workspace, never touches cumulative totals or history
-  const handleRefreshCurrentCount = useCallback(() => {
-    setDraft((prev) => {
-      if (prev.videoUrl) {
-        URL.revokeObjectURL(prev.videoUrl);
-      }
-      return { ...INITIAL_DRAFT };
-    });
-    notify('Current session reset to 0. Cumulative totals and history remain unchanged.');
-  }, [notify]);
-
-  // Confirm & persist a counting session into SQLite + accumulate totals
-  const handleConfirmSession = useCallback(
+  // Save current live camera session into SQLite & update overall cumulative totals
+  const handleSaveSession = useCallback(
     async (payload: {
-      videoFilename: string;
+      cameraLabel: string;
       aiBucketCount: number;
       correctedBucketCount: number | null;
       durationSeconds: number;
       notes: string;
     }): Promise<number> => {
-      const res = await createCountingSession(payload);
+      const res = await createCountingSession({
+        videoFilename: payload.cameraLabel || 'Live Webcam Feed',
+        aiBucketCount: payload.aiBucketCount,
+        correctedBucketCount: payload.correctedBucketCount,
+        durationSeconds: payload.durationSeconds,
+        notes: payload.notes,
+      });
       setDashboard(res.dashboard);
       notify(
         `Session #${String(res.session.sessionNumber).padStart(3, '0')} saved: +${res.session.finalBucketCount.toLocaleString()} buckets (${res.session.paakkuCount.toLocaleString()} paakku).`
@@ -145,17 +128,17 @@ export default function App() {
     [notify]
   );
 
-  // Reset All Totals: zeroes cumulative buckets & paakku ONLY after explicit confirmation; keeps history intact
+  // Reset overall cumulative totals ONLY after explicit confirmation; keeps history intact
   const handleConfirmResetTotals = async () => {
     setResettingTotals(true);
     try {
       const res = await resetCumulativeTotals();
       setDashboard(res.dashboard);
       setResetModalOpen(false);
-      notify('Cumulative totals reset to 0. All counting history records were preserved.');
+      notify('Overall cumulative totals reset to 0. All saved session history records were preserved.');
     } catch (err) {
       notify(
-        err instanceof Error ? err.message : 'Failed to reset cumulative totals.'
+        err instanceof Error ? err.message : 'Failed to reset overall totals.'
       );
     } finally {
       setResettingTotals(false);
@@ -185,7 +168,7 @@ export default function App() {
           <button
             type="button"
             onClick={() => {
-              setActiveTab('dashboard');
+              setActiveTab('live');
               setMobileNavOpen(false);
             }}
             className="font-display text-lg font-bold tracking-tight text-[#F3FAF5] whitespace-nowrap"
@@ -232,40 +215,27 @@ export default function App() {
           })}
         </nav>
 
-        {/* Sidebar Persistent Totals Quick Readout & Separate Controls */}
+        {/* Sidebar Persistent Overall Totals & Reset */}
         <div className="border-t border-[#1A2B20] p-4">
           <div className="space-y-1.5 px-1 text-xs">
             <div className="flex items-center justify-between text-[#849D8C]">
-              <span>Cumulative Buckets</span>
+              <span>Overall Buckets</span>
               <span className="font-mono font-semibold text-[#F0F7F2] tabular-nums">
                 {(dashboard?.totals.totalBuckets ?? 0).toLocaleString()}
               </span>
             </div>
             <div className="flex items-center justify-between text-[#849D8C]">
-              <span>Cumulative Paakku</span>
+              <span>Overall Paakku</span>
               <span className="font-mono font-semibold text-emerald-400 tabular-nums">
                 {(dashboard?.totals.totalPaakku ?? 0).toLocaleString()}
               </span>
             </div>
             <p className="pt-1 text-[11px] text-[#647D6C]">
-              1 bucket = 10 paakku kannu
+              Live webcam · 1 bucket = 10 paakku
             </p>
           </div>
 
-          <div className="mt-4 space-y-2 border-t border-[#18271D] pt-4">
-            <button
-              type="button"
-              onClick={() => {
-                handleRefreshCurrentCount();
-                setActiveTab('counter');
-                setMobileNavOpen(false);
-              }}
-              className="flex w-full items-center justify-center gap-2 whitespace-nowrap rounded-lg border border-[#243A2B] bg-[#111E16] px-3 py-2 text-xs font-medium text-[#D5E6DA] transition-colors hover:bg-[#192C20]"
-            >
-              <RotateCcw className="h-3.5 w-3.5" aria-hidden="true" />
-              <span>Start New Count</span>
-            </button>
-
+          <div className="mt-4 border-t border-[#18271D] pt-4">
             <button
               type="button"
               onClick={() => {
@@ -283,7 +253,7 @@ export default function App() {
 
       {/* Main Content Area */}
       <div className="flex min-w-0 flex-1 flex-col">
-        {/* Top Bar Contract: Breadcrumb Left, Single Primary Action Right */}
+        {/* Top Bar Contract */}
         <header className="sticky top-0 z-30 flex h-16 items-center justify-between gap-4 border-b border-[#1A2B20] bg-[#070B08]/95 px-4 backdrop-blur-xs sm:px-8">
           <div className="flex min-w-0 items-center gap-3">
             <button
@@ -300,23 +270,23 @@ export default function App() {
           </div>
 
           <div className="flex shrink-0 items-center gap-3">
-            {activeTab !== 'counter' ? (
+            {activeTab !== 'live' ? (
               <button
                 type="button"
-                onClick={() => setActiveTab('counter')}
-                className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500 focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-emerald-500"
+                onClick={() => setActiveTab('live')}
+                className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg bg-emerald-600 px-4 py-2 text-xs font-semibold text-white transition-colors hover:bg-emerald-500"
               >
-                <Video className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>New Video Count</span>
+                <Camera className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>Live Camera</span>
               </button>
             ) : (
               <button
                 type="button"
-                onClick={() => setActiveTab('dashboard')}
+                onClick={() => setActiveTab('history')}
                 className="inline-flex items-center gap-2 whitespace-nowrap rounded-lg border border-[#24392A] bg-[#121F17] px-4 py-2 text-xs font-medium text-[#D5E6DA] transition-colors hover:bg-[#192B20]"
               >
-                <LayoutDashboard className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
-                <span>View Dashboard</span>
+                <History className="h-3.5 w-3.5 shrink-0" aria-hidden="true" />
+                <span>View History</span>
               </button>
             )}
           </div>
@@ -324,24 +294,16 @@ export default function App() {
 
         {/* Main Viewport */}
         <main className="mx-auto w-full max-w-[1360px] flex-1 px-4 py-6 sm:px-8 sm:py-8">
-          {activeTab === 'dashboard' && (
-            <DashboardView
+          {activeTab === 'live' && (
+            <LiveCameraDashboardView
               dashboard={dashboard}
-              loading={loadingDashboard}
-              draft={draft}
-              onNavigate={setActiveTab}
-              onRefreshCurrentCount={handleRefreshCurrentCount}
+              loadingDashboard={loadingDashboard}
+              liveState={liveState}
+              onUpdateLiveState={setLiveState}
+              onSaveSession={handleSaveSession}
               onRequestResetTotals={() => setResetModalOpen(true)}
-            />
-          )}
-
-          {activeTab === 'counter' && (
-            <VideoCounterView
-              draft={draft}
-              dashboard={dashboard}
-              onUpdateDraft={setDraft}
-              onRefreshCurrentCount={handleRefreshCurrentCount}
-              onConfirmSession={handleConfirmSession}
+              onNavigate={setActiveTab}
+              onNotify={notify}
             />
           )}
 
@@ -360,7 +322,7 @@ export default function App() {
       <ConfirmDialog
         open={resetModalOpen}
         title="Reset Overall Cumulative Totals?"
-        description={`This will reset Total Buckets (${(dashboard?.totals.totalBuckets ?? 0).toLocaleString()}) and Total Paakku Kannu (${(dashboard?.totals.totalPaakku ?? 0).toLocaleString()}) back to 0 for a new order cycle. Your completed Counting History records will NOT be deleted.`}
+        description={`This will reset Overall Buckets (${(dashboard?.totals.totalBuckets ?? 0).toLocaleString()}) and Overall Paakku Kannu (${(dashboard?.totals.totalPaakku ?? 0).toLocaleString()}) back to 0 for a new order cycle. Your saved Counting History records will NOT be deleted.`}
         confirmLabel="Reset All Totals"
         tone="danger"
         loading={resettingTotals}

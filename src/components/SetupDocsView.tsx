@@ -12,49 +12,49 @@ import { fetchPythonSourceFiles } from '../utils/api';
 
 const WINDOWS_STEPS = [
   {
-    title: '1. Install Free Local Prerequisites on Windows',
+    title: '1. Prerequisites on Windows (Free & Local)',
     description:
-      'Install Python 3.10 or 3.11 (check "Add Python to PATH"), Node.js 20+ LTS, and Visual Studio Code with the official Python extension. No cloud accounts or paid API keys are required.',
+      'Install Python 3.10 or 3.11 (check "Add Python to PATH"), Node.js 20+ LTS, Visual Studio Code, and connect a USB or built-in webcam. No paid APIs are needed.',
     command: 'python --version && node --version',
   },
   {
-    title: '2. Run the Full-Stack Web App + SQLite Locally in VS Code',
+    title: '2. Run the Live Webcam Web App in VS Code (Localhost)',
     description:
-      'Open the PaakkuCount AI workspace folder in VS Code, press Ctrl + ~ to open the PowerShell terminal, install packages, and start the local server on port 3000.',
+      'Open the project folder in VS Code, open PowerShell (Ctrl + ~), install dependencies, and start the local server on http://localhost:3000. Browsers allow live webcam access directly on localhost.',
     command: 'npm install\nnpm run dev',
   },
   {
-    title: '3. Run the Python Flask + OpenCV + YOLOv8 Engine',
+    title: '3. Run the Python Flask + OpenCV + YOLOv8 Live Camera Server',
     description:
-      'Set up an isolated Python virtual environment inside python_backend/, install Flask, OpenCV, and Ultralytics YOLOv8, and run the Flask backend locally.',
+      'Create a Python virtual environment inside python_backend/, install Flask, OpenCV, and Ultralytics YOLOv8, and run app.py to stream live webcam detection over /video_feed with SQLite persistence.',
     command:
-      'cd python_backend\npython -m venv .venv\n.\\.venv\\Scripts\\Activate.ps1\npip install -r requirements.txt\npython app.py',
+      'cd python_backend\npython -m venv .venv\n.\\.venv\\Scripts\\Activate.ps1\npip install --upgrade pip\npip install -r requirements.txt\npython app.py',
   },
   {
-    title: '4. Train Custom YOLOv8 Weights on Your Exact Shop Buckets',
+    title: '4. Train a Custom YOLOv8 Bucket Detection Model on Your Shop Camera',
     description:
-      'Label 300–500 overhead frames of your shop buckets (single class: "bucket") in YOLO format, train locally, and point PAAKKU_YOLO_WEIGHTS to best.pt.',
+      'Collect 400–600 overhead webcam frames of your exact shop buckets, label one class "bucket" in YOLO format (Roboflow or LabelImg), train locally, and place best.pt at python_backend/models/paakku_bucket_best.pt.',
     command:
-      'yolo detect train data=bucket_dataset.yaml model=yolov8n.pt epochs=80 imgsz=640\n$env:PAAKKU_YOLO_WEIGHTS="models/paakku_bucket_best.pt"\npython app.py',
+      'yolo detect train data=bucket_dataset.yaml model=yolov8n.pt epochs=80 imgsz=640\nCopy-Item runs\\detect\\train\\weights\\best.pt python_backend\\models\\paakku_bucket_best.pt\npython python_backend\\app.py',
   },
 ];
 
-const MODEL_LIMITATIONS = [
+const ACCURACY_AND_TRAINING_NOTES = [
   {
-    heading: 'Occluded & Stacked Buckets',
-    body: 'If two buckets are carried tightly touching or stacked vertically so the lower bucket is hidden from the camera, both motion-blob tracking and YOLO can merge them into a single bounding box. Keep a clear 15–20 cm gap across the counting corridor.',
+    heading: 'No Untested Accuracy Claims',
+    body: 'Detection reliability depends directly on your shop camera angle, lighting, bucket shape, and how workers carry buckets. Always run a real-world test pass (for example, 50 real buckets in your shop) and compare the automatic count against a manual count before relying on unattended counting.',
   },
   {
-    heading: 'Sudden Lighting & Shadow Shifts',
-    body: 'Direct sunlight glares, flickering fluorescent tubes, or workers casting dark shadows across the tripwire line can trigger false foreground blobs. Mount the camera overhead (60°–90°) with steady diffused shop lighting.',
+    heading: 'Why Pretrained Models Can Miscount Buckets',
+    body: 'Generic motion/blob tracking reacts to any moving object (such as hands, feet, or shadows) crossing the line, and COCO-pretrained YOLOv8 weights do not have a dedicated "arecanut bucket" class. Training a custom single-class YOLOv8 bucket model on images from your own shop camera eliminates most false detections.',
   },
   {
-    heading: 'Pretrained COCO vs Custom Bucket Weights',
-    body: 'Standard COCO-pretrained YOLOv8 weights do not include an "arecanut bucket" class—they approximate buckets as bowls or potted plants. For 98%+ unattended shop accuracy, fine-tune YOLOv8 on 300+ photos of your actual shop buckets.',
+    heading: 'Recommended Overhead Camera Placement',
+    body: 'Mount the webcam 1.5–2.2 meters directly above a fixed, plain-colored counting corridor (60°–90° downward view) with steady non-flickering lighting. Keep a 15–20 cm gap between consecutive buckets so two buckets do not merge into one bounding box.',
   },
   {
-    heading: 'Browser AVI Codec Support & Manual Verification',
-    body: 'Web browsers natively decode MP4 (H.264) and WebM, whereas older DivX/XviD AVI files require OpenCV (handled natively by the included Python Flask backend). Always verify large wholesale orders using the Manual Count Correction control before confirming.',
+    heading: 'Webcam Permission Troubleshooting on Windows',
+    body: 'If "Start Camera" reports Permission Denied or NotReadableError: (1) open via http://localhost:3000, (2) click the camera icon in Chrome/Edge address bar and set Camera to Allow, (3) enable Camera access in Windows Settings → Privacy & security → Camera, and (4) close Zoom/Teams/OBS.',
   },
 ];
 
@@ -89,7 +89,7 @@ export function SetupDocsView() {
       setCopiedKey(key);
       setTimeout(() => setCopiedKey(null), 1800);
     } catch {
-      // Clipboard blocked in restricted context
+      // Clipboard restricted
     }
   };
 
@@ -107,22 +107,22 @@ export function SetupDocsView() {
 
   return (
     <div className="space-y-8">
-      {/* AI Model Limitations */}
+      {/* Honest Accuracy & Custom Bucket Training Guidance */}
       <section className="rounded-xl border border-[#1E3124] bg-[#0D1510]">
         <div className="flex items-center gap-2.5 border-b border-[#1A2B20] px-6 py-4">
           <AlertTriangle className="h-4 w-4 text-amber-400" aria-hidden="true" />
           <div>
             <h2 className="font-display text-base font-semibold text-[#F0F7F2]">
-              AI Model Limitations &amp; Shop Deployment Guidelines
+              Detection Limitations, Calibration &amp; Custom Bucket Training
             </h2>
             <p className="mt-0.5 text-xs text-[#7E9887]">
-              Practical computer vision constraints to account for during wholesale counting
+              Practical engineering guidance for achieving reliable live counting in your shop
             </p>
           </div>
         </div>
 
         <div className="grid grid-cols-1 divide-y divide-[#1A2B20] md:grid-cols-2 md:divide-y-0">
-          {MODEL_LIMITATIONS.map((item, idx) => (
+          {ACCURACY_AND_TRAINING_NOTES.map((item, idx) => (
             <div
               key={item.heading}
               className={`p-6 ${idx >= 2 ? 'md:border-t md:border-[#1A2B20]' : ''} ${
@@ -140,16 +140,16 @@ export function SetupDocsView() {
         </div>
       </section>
 
-      {/* Windows & VS Code Installation Instructions */}
+      {/* Windows & VS Code Localhost Webcam Instructions */}
       <section className="rounded-xl border border-[#1E3124] bg-[#0D1510]">
         <div className="flex items-center gap-2.5 border-b border-[#1A2B20] px-6 py-4">
           <Terminal className="h-4 w-4 text-emerald-400" aria-hidden="true" />
           <div>
             <h2 className="font-display text-base font-semibold text-[#F0F7F2]">
-              Windows &amp; VS Code Local Installation Guide
+              Running the Live Webcam Project in VS Code on Windows
             </h2>
             <p className="mt-0.5 text-xs text-[#7E9887]">
-              Runs 100% locally offline without paid APIs
+              Works directly on localhost with zero paid APIs
             </p>
           </div>
         </div>
@@ -192,17 +192,17 @@ export function SetupDocsView() {
         </div>
       </section>
 
-      {/* Python Flask + OpenCV + YOLOv8 + SQLite Source Code Browser */}
+      {/* Python Flask + OpenCV + YOLOv8 + SQLite Live Camera Source Code */}
       <section className="overflow-hidden rounded-xl border border-[#1E3124] bg-[#0D1510]">
         <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#1A2B20] px-6 py-4">
           <div className="flex items-center gap-2.5">
             <Code2 className="h-4 w-4 text-emerald-400" aria-hidden="true" />
             <div>
               <h2 className="font-display text-base font-semibold text-[#F0F7F2]">
-                Python Flask, OpenCV, YOLOv8 &amp; SQLite Source Files
+                Python Flask, OpenCV Live Webcam, YOLOv8 &amp; SQLite Source Files
               </h2>
               <p className="mt-0.5 text-xs text-[#7E9887]">
-                Included directly in the project under python_backend/
+                Complete backend files located in python_backend/
               </p>
             </div>
           </div>
@@ -238,7 +238,6 @@ export function SetupDocsView() {
           )}
         </div>
 
-        {/* File Tabs */}
         <div className="flex items-center gap-1 overflow-x-auto border-b border-[#1A2B20] bg-[#09100B] px-4 py-2">
           {files.map((file) => (
             <button
