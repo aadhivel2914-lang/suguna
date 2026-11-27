@@ -4,16 +4,29 @@ Stores counting sessions, AI counts, manual corrections, and cumulative totals.
 1 bucket = 10 paakku kannu.
 """
 
+import os
 import sqlite3
 from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Dict, List, Optional
 
 PAAKKU_PER_BUCKET = 10
-DB_PATH = Path(__file__).resolve().parent / "paakkucount.db"
+
+
+def _resolve_db_path() -> Path:
+    override = os.environ.get("SQLITE_DB_PATH")
+    if override:
+        return Path(override)
+    if os.environ.get("VERCEL"):
+        return Path("/tmp/paakkucount.db")
+    return Path(__file__).resolve().parent / "paakkucount.db"
+
+
+DB_PATH = _resolve_db_path()
 
 
 def get_connection() -> sqlite3.Connection:
+    DB_PATH.parent.mkdir(parents=True, exist_ok=True)
     conn = sqlite3.connect(DB_PATH)
     conn.row_factory = sqlite3.Row
     conn.execute("PRAGMA journal_mode=WAL;")
@@ -178,6 +191,67 @@ def list_sessions(search: str = "", filter_mode: str = "all") -> List[Dict[str, 
             params,
         ).fetchall()
     return [_row_to_session(r) for r in rows]
+
+
+def update_session(
+    session_id: int,
+    corrected_bucket_count: int,
+    notes: Optional[str] = None,
+) -> Optional[Dict[str, Any]]:
+    now = datetime.now(timezone.utc).isoformat()
+    with get_connection() as conn:
+        existing = conn.execute(
+            "SELECT * FROM counting_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+        if not existing:
+            return None
+
+        next_notes = notes[:500] if notes is not None else existing["notes"]
+        corrected_val = (
+            None
+            if corrected_bucket_count == existing["ai_bucket_count"]
+            else corrected_bucket_count
+        )
+        new_final = corrected_bucket_count
+        new_paakku = new_final * PAAKKU_PER_BUCKET
+        delta_buckets = new_final - existing["final_bucket_count"]
+        delta_paakku = new_paakku - existing["paakku_count"]
+
+        conn.execute(
+            """
+            UPDATE counting_sessions
+            SET corrected_bucket_count = ?,
+                final_bucket_count = ?,
+                paakku_count = ?,
+                notes = ?
+            WHERE id = ?
+            """,
+            (corrected_val, new_final, new_paakku, next_notes, session_id),
+        )
+
+        totals = conn.execute(
+            "SELECT total_buckets, total_paakku, last_reset_at FROM cumulative_totals WHERE id = 1"
+        ).fetchone()
+        in_active_window = (
+            not totals["last_reset_at"]
+            or existing["created_at"] >= totals["last_reset_at"]
+        )
+        if in_active_window and delta_buckets != 0:
+            conn.execute(
+                """
+                UPDATE cumulative_totals
+                SET total_buckets = MAX(0, total_buckets + ?),
+                    total_paakku = MAX(0, total_paakku + ?),
+                    updated_at = ?
+                WHERE id = 1
+                """,
+                (delta_buckets, delta_paakku, now),
+            )
+
+        updated = conn.execute(
+            "SELECT * FROM counting_sessions WHERE id = ?", (session_id,)
+        ).fetchone()
+    return _row_to_session(updated)
 
 
 def delete_session(session_id: int, subtract_from_totals: bool = False) -> bool:

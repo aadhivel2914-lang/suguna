@@ -11,10 +11,17 @@ from dataclasses import dataclass
 from pathlib import Path
 import threading
 import time
-from typing import Dict, List, Optional, Set, Tuple
+from typing import Any, Dict, List, Optional, Set, Tuple
 
-import cv2
-import numpy as np
+try:
+    import cv2
+except ImportError:
+    cv2 = None
+
+try:
+    import numpy as np
+except ImportError:
+    np = None
 
 try:
     from ultralytics import YOLO
@@ -42,20 +49,22 @@ class LiveCameraBucketCounter:
         self._lock = threading.Lock()
         self._running = False
         self._thread: Optional[threading.Thread] = None
-        self._cap: Optional[cv2.VideoCapture] = None
+        self._cap: Optional[Any] = None
         self._latest_jpeg: Optional[bytes] = None
 
         self._session_buckets = 0
         self._active_tracks_count = 0
         self._status = "stopped"  # stopped | starting | detecting | error
         self._error_message: Optional[str] = None
-        self._engine_name = "opencv-mog2-centroid"
+        self._engine_name = "opencv-mog2-centroid" if cv2 is not None else "browser-webrtc-only"
 
         # Tracking state (protected by _lock)
         self._track_prev_side: Dict[int, int] = {}
         self._counted_ids: Set[int] = set()
-        self._bg_subtractor = cv2.createBackgroundSubtractorMOG2(
-            history=240, varThreshold=42, detectShadows=False
+        self._bg_subtractor = (
+            cv2.createBackgroundSubtractorMOG2(history=240, varThreshold=42, detectShadows=False)
+            if cv2 is not None
+            else None
         )
         self._next_track_id = 1
         self._active_centroids: Dict[int, Tuple[float, float, int]] = {}
@@ -71,6 +80,16 @@ class LiveCameraBucketCounter:
                 self._engine_name = "yolov8n-coco-bytetrack"
 
     def start(self, camera_index: Optional[int] = None) -> Tuple[bool, str]:
+        if cv2 is None:
+            msg = (
+                "Server-side OpenCV webcam capture is unavailable in this environment. "
+                "Use the live browser webcam in the web UI or run python_backend locally with OpenCV installed."
+            )
+            with self._lock:
+                self._status = "error"
+                self._error_message = msg
+            return False, msg
+
         with self._lock:
             if self._running:
                 return True, "Camera is already running."
@@ -125,9 +144,10 @@ class LiveCameraBucketCounter:
             self._counted_ids.clear()
             self._active_centroids.clear()
             self._next_track_id = 1
-            self._bg_subtractor = cv2.createBackgroundSubtractorMOG2(
-                history=240, varThreshold=42, detectShadows=False
-            )
+            if cv2 is not None:
+                self._bg_subtractor = cv2.createBackgroundSubtractorMOG2(
+                    history=240, varThreshold=42, detectShadows=False
+                )
 
     def update_settings(
         self,
@@ -185,8 +205,8 @@ class LiveCameraBucketCounter:
                     self._latest_jpeg = encoded.tobytes()
 
     def _process_frame(
-        self, frame: np.ndarray, line_ratio: float, direction: str
-    ) -> np.ndarray:
+        self, frame: Any, line_ratio: float, direction: str
+    ) -> Any:
         height, width = frame.shape[:2]
         is_vertical = direction in ("left-to-right", "right-to-left", "both")
         line_coord = int((width if is_vertical else height) * line_ratio)
